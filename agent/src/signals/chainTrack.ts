@@ -143,6 +143,14 @@ export const CHAINS: Record<ChainKey, ChainCfg> = {
   },
 };
 
+/** The chains the paper desk records, ranks and replays, in the order they are collected.
+ *  Robinhood Chain left this list on 2026-11-30 at the operator's call, when Meridian became
+ *  native to the HYPE ecosystem: its two ledgers (pool-watch.jsonl for its Uniswap v4 pools and
+ *  robinhood-track.jsonl here) stay on disk as they were, nothing appends to them, and its pools
+ *  are out of the ranking, the replay and the token signals. `chainTrack robinhood --report` and
+ *  `npm run pool-watch:report` still read the old record, and a run by hand still records. */
+export const RECORDED: ChainKey[] = ["bnb", "base", "eth", "elysium"];
+
 export interface TrackedPool {
   address: Address;
   label: string;
@@ -633,19 +641,10 @@ export function rankRow(chain: string, label: string, rows: readonly LedgerHour[
   return { chain, label, hours: w.hours, volumeUsd: w.volumeUsd, lpNetUsd: w.lpNetUsd, seatPerDayUsd: w.hours > 0 ? (w.seatNetUsd * 24) / w.hours : 0, movePct: w.movePct, rangePct: w.rangePct, seatSharePct: tail.seatSharePct, depth2pctUsd: tail.depth2pctUsd, flags: watchFlags(rows) };
 }
 
-/** Every recorded pool on every chain, best seat estimate first. The desk's
- *  own chain comes from poolWatch's ledger; hooked pools there are left out
- *  because an outside LP cannot enter them. */
+/** Every watched pool on every recorded chain, best seat estimate first. */
 export function rank(log: (line: string) => void = (l) => console.log(l), hours = 24): RankRow[] {
   const out: RankRow[] = [];
-  for (const [id, rows] of readHourLedger("pool-watch.jsonl")) {
-    if (!rows.length || rows[rows.length - 1].enterable === false) continue;
-    const r = rows[rows.length - 1];
-    const row = rankRow("robinhood", `${r.symbol}/${r.quote} ${r.feePct}%`, rows, hours);
-    if (row) out.push(row);
-    void id;
-  }
-  for (const chain of Object.keys(CHAINS) as ChainKey[]) {
+  for (const chain of RECORDED) {
     const ledger = readHourLedger(ledgerOf(chain));
     for (const p of WATCHED[chain]) {
       const row = rankRow(chain, p.label, ledger.get(p.address.toLowerCase()) ?? [], hours);

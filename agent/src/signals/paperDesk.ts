@@ -1,8 +1,8 @@
 // THE PAPER DESK. Read-only. No capital.
 //
-// One surface for everything the desk is doing on paper: the four hour ledgers
-// (poolWatch + chainTrack), the cross-chain ranking, and the paper replay of
-// the desk's own rules. It serves GET /api/paper-desk, which is what the site's
+// One surface for everything the desk is doing on paper: the hour ledgers of
+// the recorded chains (chainTrack's RECORDED list), the cross-chain ranking,
+// and the paper replay of the desk's own rules. It serves GET /api/paper-desk, which is what the site's
 // "Paper desk" tab draws.
 //
 // It also moves the hourly collection onto the server. The watchers were built
@@ -15,9 +15,8 @@
 // Public by design, and honest by construction: every number here is a
 // simulation or a measurement of someone else's pool, and the payload says so
 // (`paper: true`, plus the notes the page prints). Nothing in it names a wallet.
-import { runOnce as runPoolWatch } from "./poolWatch.js";
-import { runOnce as runChainTrack, rank, CHAINS, type ChainKey, type RankRow } from "./chainTrack.js";
-import { loadPools, variants, replay, passive, GAS_PER_OP_USD, DESK_FINAL, type PassiveRow } from "./paperReplay.js";
+import { runOnce as runChainTrack, rank, RECORDED, type RankRow } from "./chainTrack.js";
+import { loadPools, variants, replay, passive, gasNote, DESK_FINAL, type PassiveRow } from "./paperReplay.js";
 import { runOnce as runTokenSignals } from "./tokenSignals.js";
 
 const COLLECT_MS = 60 * 60 * 1000;
@@ -104,7 +103,7 @@ export function buildPaperDesk(collecting: boolean, capitalUsd = DESK_FINAL.capi
       "Entries and exits are decided by the desk's own rule functions, on one open, high, low and close per hour. The live desk checked every 150 seconds; its dump early-warning exit is not modelled.",
       "A seat is a concentrated position valued at each hour's close, so a token that trends against it shows as an inventory loss. Fees are the pool's recorded LP fees times the seat's share of in-range liquidity.",
       "Moving money between chains is treated as free and instant. It is neither.",
-      `Gas per action: ${Object.entries(GAS_PER_OP_USD).map(([c, g]) => `${c} $${g}`).join(", ")}. Only the first is measured; the rest are assumptions.`,
+      gasNote(),
       "A real seat changes the pool it joins: other LPs respond. A short record cannot tell a good rule from a lucky window.",
     ],
     collecting,
@@ -120,9 +119,8 @@ export function paperDeskSnapshot(): PaperDeskSnapshot {
   return value;
 }
 
-/** One collection pass: the desk's chain, then each other chain. A failure on
- *  one never stops the rest; every run is idempotent, so a missed pass is made
- *  up by the next. */
+/** One collection pass over the recorded chains. A failure on one never stops
+ *  the rest; every run is idempotent, so a missed pass is made up by the next. */
 export async function collectOnce(log: (line: string) => void = (l) => console.log(l)): Promise<void> {
   const quiet = () => {};
   const run = async (name: string, fn: () => Promise<{ appended: number }>) => {
@@ -133,8 +131,7 @@ export async function collectOnce(log: (line: string) => void = (l) => console.l
       log(`[paperDesk] ${name}: run failed (${String(err instanceof Error ? err.message : err).replace(/https?:\/\/\S+/g, "<url>").slice(0, 140)})`);
     }
   };
-  await run("robinhood", () => runPoolWatch(quiet));
-  for (const chain of Object.keys(CHAINS) as ChainKey[]) await run(chain, () => runChainTrack(chain, quiet));
+  for (const chain of RECORDED) await run(chain, () => runChainTrack(chain, quiet));
   lastCollectedAt = Date.now();
   cache = null;
   // After the hour ledgers, never before: the index is slow and rate-limited,

@@ -16,6 +16,9 @@ import { join } from "node:path";
 const dir = mkdtempSync(join(tmpdir(), "paper-desk-"));
 process.env.MERIDIAN_DATA_DIR = dir;
 const { buildPaperDesk } = await import("../src/signals/paperDesk.js");
+const { WATCHED } = await import("../src/signals/chainTrack.js");
+// a real watched pool on a recorded chain: the replay reads a chain's ledger by its watch list
+const POOL = WATCHED.elysium[0];
 
 const H = 3600;
 const T0 = 1_800_000_000 - (1_800_000_000 % H);
@@ -35,14 +38,14 @@ test("an empty record is a valid answer, not an error", () => {
 });
 
 test("with hours on record it carries the ranking, every rule set and the baseline, and says it is paper", () => {
-  writeFileSync(join(dir, "pool-watch.jsonl"), Array.from({ length: 12 }, (_, i) => JSON.stringify(hour(i, "0xaaa", "FOO"))).join("\n") + "\n");
+  writeFileSync(join(dir, "elysium-track.jsonl"), Array.from({ length: 12 }, (_, i) => JSON.stringify(hour(i, POOL.address.toLowerCase(), "FOO"))).join("\n") + "\n");
   const s = buildPaperDesk(true, 1600);
   assert.equal(s.paper, true);
   assert.equal(s.collecting, true);
   assert.equal(s.record.hours, 12);
-  assert.deepEqual(s.record.byChain, [{ chain: "robinhood", pools: 1, hours: 12 }]);
+  assert.deepEqual(s.record.byChain, [{ chain: "elysium", pools: 1, hours: 12 }]);
   assert.equal(s.ranking.length, 1);
-  assert.equal(s.ranking[0].chain, "robinhood");
+  assert.equal(s.ranking[0].chain, "elysium");
   assert.ok(s.ranking[0].seatPerDayUsd > 0);
   assert.equal(s.baseline.length, 1);
   const closed = s.ruleSets[0];
@@ -59,4 +62,14 @@ test("nothing in the payload looks like a wallet, a key or a provider URL", () =
   assert.ok(!/https?:\/\//.test(text), "no URLs");
   assert.ok(!/alch_/i.test(text) && !/private|secret/i.test(text));
   assert.ok(!/0x[0-9a-fA-F]{40}/.test(text), "pool and wallet addresses stay on the server");
+});
+
+test("a chain that left the record is not in the payload, even with its old ledger still on disk", () => {
+  // Robinhood Chain's ledger stays where it was (2026-11-30); nothing reads it into the page.
+  writeFileSync(join(dir, "pool-watch.jsonl"), Array.from({ length: 12 }, (_, i) => JSON.stringify(hour(i, "0xaaa", "OLD"))).join("\n") + "\n");
+  const s = buildPaperDesk(true, 1600);
+  const text = JSON.stringify(s);
+  assert.ok(!/robinhood/i.test(text), "not in the record, the ranking, the seat logs or the notes");
+  assert.ok(!s.ranking.some((r) => r.label.startsWith("OLD")) && !s.baseline.some((b) => b.pool.startsWith("OLD")));
+  assert.match(s.notes.join(" "), /Elysium's is measured/, "and the gas note says which reading is measured");
 });

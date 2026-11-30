@@ -2,8 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { targets, parsePools, parseTokenInfo, parseTrending, holdersStale, latestByPool, type SignalRow } from "../src/signals/tokenSignals.js";
 import { loadPools } from "../src/signals/paperReplay.js";
-import { WATCHED as RH_WATCHED } from "../src/signals/poolWatch.js";
-import { WATCHED as CHAIN_WATCHED } from "../src/signals/chainTrack.js";
+import { RECORDED, WATCHED as CHAIN_WATCHED } from "../src/signals/chainTrack.js";
 
 /**
  * TOKEN SIGNALS: the pure parts.
@@ -16,9 +15,9 @@ import { WATCHED as CHAIN_WATCHED } from "../src/signals/chainTrack.js";
  * with none). Everything the index sends is treated as possibly absent.
  */
 
-test("every watched pool is a target, keyed the way the replay keys pools", () => {
+test("every watched pool on a recorded chain is a target, keyed the way the replay keys pools", () => {
   const t = targets();
-  const expected = RH_WATCHED.length + Object.values(CHAIN_WATCHED).reduce((a, list) => a + list.length, 0);
+  const expected = RECORDED.reduce((a, chain) => a + CHAIN_WATCHED[chain].length, 0);
   assert.equal(t.length, expected);
   assert.equal(new Set(t.map((x) => x.key)).size, t.length, "keys are unique");
   for (const x of t) {
@@ -30,9 +29,10 @@ test("every watched pool is a target, keyed the way the replay keys pools", () =
   for (const p of loadPools()) assert.ok(keys.has(p.key), `${p.key} has no signal target`);
 });
 
-test("networks: the desk's chain and every tracked chain each map to an index network", () => {
+test("networks: every recorded chain maps to an index network, and a chain that left the record is not asked about", () => {
   const byChain = new Map(targets().map((x) => [x.chain, x.network]));
-  assert.deepEqual([...byChain.entries()].sort(), [["base", "base"], ["bnb", "bsc"], ["elysium", "elysium"], ["eth", "eth"], ["robinhood", "robinhood"]]);
+  assert.deepEqual([...byChain.entries()].sort(), [["base", "base"], ["bnb", "bsc"], ["elysium", "elysium"], ["eth", "eth"]]);
+  assert.ok(!RECORDED.includes("robinhood"), "Robinhood Chain left the record on 2026-11-30");
 });
 
 const POOLS = {

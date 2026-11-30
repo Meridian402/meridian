@@ -27,7 +27,7 @@
 //     hour's low breached it (or at the open when the hour gapped through);
 //     the dump early-warning exit is not modelled at all.
 //   - Moving money between chains is treated as free and instant. It is not.
-//   - Gas is measured on the desk's chain and ASSUMED elsewhere.
+//   - Gas is measured on Elysium and ASSUMED on the other chains.
 //   - Our own seat changing the pool: other LPs respond to a new seat.
 //
 // So read it as: do these rules pick anything, does what they pick make money
@@ -36,7 +36,7 @@ import { fileURLToPath } from "node:url";
 import { autoEntryVerdict, effectiveFloorUsd, idleBidVerdict, type AutoEntryCandidate } from "../pilotGuard.js";
 import { portfolioLimitUsd } from "../portfolioBreaker.js";
 import { readHourLedger, type LedgerHour } from "./poolWatch.js";
-import { CHAINS, WATCHED, type ChainKey } from "./chainTrack.js";
+import { RECORDED, WATCHED } from "./chainTrack.js";
 import { bandAt, bidBand, balancedBand, GAS_PER_OP_USD, inRangeFraction, poolLiquidity, priceAtValue, refSeatNet, seatNetScore, SWAP_SLIPPAGE, type Band } from "./seatMath.js";
 
 const HOUR = 3600;
@@ -55,15 +55,14 @@ export interface ReplayPool {
   rows: LedgerHour[];
 }
 
-/** Every enterable pool on every ledger, with its hours in order. */
+/** Every watched pool on every recorded chain, with its hours in order. Robinhood Chain's pools
+ *  left the replay on 2026-11-30 with its recording (see RECORDED in chainTrack.ts): a pool whose
+ *  record has stopped would hold a paper seat for ever at its last price. Every figure the rule
+ *  sets showed before that date included those pools, so the figures after it are not comparable
+ *  with the ones before. */
 export function loadPools(): ReplayPool[] {
   const out: ReplayPool[] = [];
-  for (const [id, rows] of readHourLedger("pool-watch.jsonl")) {
-    if (!rows.length || rows[rows.length - 1].enterable === false) continue;
-    const r = rows[rows.length - 1];
-    out.push({ key: `robinhood:${id}`, chain: "robinhood", label: `${r.symbol}/${r.quote} ${r.feePct}%`, feePct: r.feePct, rows });
-  }
-  for (const chain of Object.keys(CHAINS) as ChainKey[]) {
+  for (const chain of RECORDED) {
     const ledger = readHourLedger(`${chain}-track.jsonl`);
     for (const p of WATCHED[chain]) {
       const rows = ledger.get(p.address.toLowerCase()) ?? [];
@@ -295,6 +294,8 @@ function seatNet(base: Rules): Rules {
 }
 
 export { GAS_PER_OP_USD } from "./seatMath.js";
+/** The gas line the report and the page print: the recorded chains only, and which reading is measured. */
+export const gasNote = (): string => `Gas per action: ${RECORDED.map((c) => `${c} $${GAS_PER_OP_USD[c]}`).join(", ")}. Elysium's is measured; the others are assumptions.`;
 
 // ---- the replay ------------------------------------------------------------------------------
 
@@ -682,7 +683,7 @@ export function report(capitalUsd = DESK_FINAL.capitalUsd, log: (line: string) =
   const perChain = new Map<string, number>();
   for (const p of pools) perChain.set(p.chain, (perChain.get(p.chain) ?? 0) + 1);
   log(`PAPER REPLAY  ${at(first.from)} to ${at(first.to)} UTC, ${first.hours} hours, ${pools.length} pools (${[...perChain].map(([c, n]) => `${c} ${n}`).join(", ")}), starting book ${usd(capitalUsd)}`);
-  log("Decisions are the desk's own rule functions on hourly data. Hour granularity, free instant moves between chains, and gas off the desk's chain are assumptions; read the notes at the end.");
+  log("Decisions are the desk's own rule functions on hourly data. Hour granularity, free instant moves between chains, and gas outside Elysium are assumptions; read the notes at the end.");
   log("");
   log("RULE SET                 seats  seat-hours      fees  inventory     costs       net   end book  max drawdown  breaker");
   for (const r of results) {
@@ -714,7 +715,7 @@ export function report(capitalUsd = DESK_FINAL.capitalUsd, log: (line: string) =
   log("  - Hourly data: the desk checks every 150 seconds. A floor is booked at the floor, or at the open if the hour gapped through it. The dump early-warning exit is not modelled.");
   log("  - Below-band re-centers, the break exit and the volume-fade exit are off, as they were on Railway at the close.");
   log("  - Moving money between chains is treated as free and instant.");
-  log(`  - Gas per action: ${Object.entries(GAS_PER_OP_USD).map(([c, g]) => `${c} $${g}`).join(", ")}. Only the desk's chain is measured; the others are assumptions.`);
+  log(`  - ${gasNote()}`);
   log("  - A seat's fee share is against the liquidity the watcher recorded; other LPs would respond to a real seat.");
   log("  - A short record cannot separate a good rule from a lucky window. Judge the gates' behaviour first and the dollars second.");
   return results;

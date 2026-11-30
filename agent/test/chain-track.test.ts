@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CHAINS, WATCHED, lpShareOf, quoteSide, v3SwapToWatch, scanRow, scanReject, rankRow, type ChainKey } from "../src/signals/chainTrack.js";
+import { CHAINS, RECORDED, WATCHED, lpShareOf, quoteSide, v3SwapToWatch, scanRow, scanReject, rankRow, type ChainKey } from "../src/signals/chainTrack.js";
 import type { LedgerHour } from "../src/signals/poolWatch.js";
 
 /**
@@ -167,4 +167,11 @@ test("Elysium: HYPE is priced inside its own bounds, and the watch list is the H
   const usdc = quoteSide("0xb47c4c8f73f009cc0c0d3f92b388d13e293f0b65", "0xba876237b0f021a6c6d852d6c26e107997cc5e81", cfg);
   assert.deepEqual(usdc, { quoteIs0: true, quote: "USD" }, "the dollar wins over HYPE as the money leg");
   assert.deepEqual(quoteSide("0xe45a355d9e9cad2ad85f2d03e3ee3102a036acf0", "0xba876237b0f021a6c6d852d6c26e107997cc5e81", cfg), { quoteIs0: false, quote: "NATIVE" }, "a token against WHYPE is priced in HYPE");
+});
+
+test("the recorded chains are the four the paper desk still measures, and Robinhood Chain is not one of them", () => {
+  assert.deepEqual(RECORDED, ["bnb", "base", "eth", "elysium"]);
+  assert.ok(!RECORDED.includes("robinhood"), "it left the record on 2026-11-30 at the operator's call");
+  for (const c of RECORDED) assert.ok(CHAINS[c] && WATCHED[c].length > 0, `${c} has a configuration and a watch list`);
+  assert.ok(CHAINS.robinhood && WATCHED.robinhood.length > 0, "its configuration stays, so the old record can still be read by hand");
 });

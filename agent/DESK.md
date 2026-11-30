@@ -430,13 +430,44 @@ hours after that date. Tuning a rule on the same hours it is scored on proves
 nothing.
 
 Commands, from `agent/`: `npm run paper-replay`, `npm run chain-track:rank`,
-`npm run pool-watch:report`, `npm run chain-track -- <bnb|base|eth> --scan`,
+`npm run pool-watch:report`, `npm run chain-track -- <bnb|base|eth|elysium> --scan`,
 `npm run token-signals:report`.
+
+### HYPE native (2026-11-30)
+
+At the operator's call Meridian became native to the HYPE ecosystem on Elysium
+(Kinetiq's Hyperliquid L2, chain 99901, HYPE for gas). What that changed here:
+
+- **Elysium is on the record.** `chainTrack.ts` records ten Ramses side pools
+  there (Ramses is a Uniswap v3 fork whose fee moves and whose protocol share is
+  read from the pool). Montra's own launch pools are left out on purpose: their
+  hook keeps the whole swap fee, so a seat in one earns nothing.
+- **Robinhood Chain left the record.** `RECORDED` in `chainTrack.ts` is the one
+  list the collector, the ranking, the replay and the token signals share, and
+  it no longer names that chain. Its ledgers (`pool-watch.jsonl`,
+  `robinhood-track.jsonl`) stay on disk untouched and nothing appends to them.
+  Every rule set's figures before this date included those pools, so figures
+  after it are not comparable with figures before it. To bring the chain back,
+  add it to `RECORDED` and restore the `pool-watch.jsonl` reads in
+  `paperReplay.loadPools`, `chainTrack.rank` and `tokenSignals.targets`; the
+  recorders backfill about a day, so anything longer leaves a hole.
+- **The research desk narrates HYPE.** `ResearchStrategy` reads two measured
+  sources through `research/hypeDesk.ts`: the Elysium hourly record and
+  Hyperliquid's public perp data (`research/hyperliquidFeed.ts`, in memory, on
+  unless `MERIDIAN_HYPERLIQUID_FEED=off`). The previous chain's samplers still
+  run if their flags are set; nothing public reads them.
+- **The public console follows.** `elysium`, `perps` and `hype` print those
+  readings; the commands that read or sold the previous chain's market answer
+  with a short notice. The priced API itself is unchanged.
+- **The live engine is not on Elysium.** It trades Uniswap v4 on the previous
+  chain only, and the seat-kept rules read `pool-watch.jsonl`, which no longer
+  grows, so they refuse every entry (they fail closed on a stale record).
+  Trading Elysium's Ramses pools needs an execution path that does not exist.
 
 Limits that must travel with any number quoted from it: hourly granularity (the
 desk ticked every 150 seconds; the dump early-warning exit is not modelled),
-moves between chains treated as free and instant, gas measured only on the
-desk's chain, and a real seat changing the pool it joins.
+moves between chains treated as free and instant, gas measured only on
+Elysium, and a real seat changing the pool it joins.
 
 ## RPC endpoints (2026-11-16)
 

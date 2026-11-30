@@ -39,8 +39,7 @@
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dataPath } from "../dataDir.js";
-import { WATCHED as RH_WATCHED, labelOf } from "./poolWatch.js";
-import { CHAINS, WATCHED as CHAIN_WATCHED, type ChainKey } from "./chainTrack.js";
+import { CHAINS, RECORDED, WATCHED as CHAIN_WATCHED, type ChainKey } from "./chainTrack.js";
 
 export const SIGNAL_LEDGER = "token-signals.jsonl";
 const CALL_GAP_MS = 10_000; // the keyless limit is a handful of calls a minute; 7 s was refused in practice
@@ -59,8 +58,8 @@ export interface SignalTarget {
 
 /** PURE: every watched pool on every chain, keyed the way the replay keys them. */
 export function targets(): SignalTarget[] {
-  const out: SignalTarget[] = RH_WATCHED.map((p) => ({ chain: "robinhood", network: "robinhood", key: `robinhood:${p.id.toLowerCase()}`, label: labelOf(p), ref: p.id.toLowerCase() }));
-  for (const chain of Object.keys(CHAINS) as ChainKey[]) {
+  const out: SignalTarget[] = [];
+  for (const chain of RECORDED) {
     for (const p of CHAIN_WATCHED[chain]) out.push({ chain, network: CHAINS[chain].indexNetwork, key: `${chain}:${p.address.toLowerCase()}`, label: p.label, ref: p.address.toLowerCase() });
   }
   return out;
