@@ -12,8 +12,9 @@ const REF_WIDTH = 1.25;
 /** Slippage charged on top of the pool fee when inventory is swapped back to dollars. */
 export const SWAP_SLIPPAGE = 0.003;
 /** Dollars per on-chain action. Measured on the desk's chain (about 145k gas a
- *  collect, $0.19 at the time); the rest are ASSUMPTIONS until we transact there. */
-export const GAS_PER_OP_USD: Record<string, number> = { robinhood: 0.19, bnb: 0.1, base: 0.03, eth: 5 };
+ *  collect, $0.19 at the time); the rest are ASSUMPTIONS until we transact there,
+ *  except Elysium, read 2026-11-30 from its gas price (0.5 gwei, 400k gas, HYPE at $65). */
+export const GAS_PER_OP_USD: Record<string, number> = { robinhood: 0.19, bnb: 0.1, base: 0.03, eth: 5, elysium: 0.013 };
 
 /** PURE: liquidity of the reference seat (balanced, price / w .. price * w) at a price. */
 export const refLiquidity = (price: number, usd = REF_SEAT_USD, width = REF_WIDTH): number => usd / (2 * Math.sqrt(price) * (1 - 1 / Math.sqrt(width)));

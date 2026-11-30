@@ -30,6 +30,11 @@ test("lpShareOf reads each venue's protocol fee the way that venue packs it", ()
   assert.ok(near(lpShareOf("uniswap-v3", 6 + (6 << 4)), 5 / 6), "one sixth, as read on the first pools watched");
   assert.ok(near(lpShareOf("pancake-v3", 3200 + (3200 << 16)), 0.68), "PancakeSwap takes 32% of the fee");
   assert.equal(lpShareOf("pancake-v3", 0), 1);
+  // Ramses (Elysium, read 2026-11-30): the protocol share in millionths, 25% on established pools, 5% on new ones
+  assert.equal(lpShareOf("ramses-v3", 250_000), 0.75);
+  assert.equal(lpShareOf("ramses-v3", 50_000), 0.95);
+  assert.equal(lpShareOf("ramses-v3", 0), 1);
+  assert.equal(lpShareOf("ramses-v3", 2_000_000), 0.75, "an impossible reading falls back to the established pools' share, not to keeping everything");
 });
 
 test("quoteSide finds the money leg on either side and prefers dollars to the native coin", () => {
@@ -142,8 +147,24 @@ test("every chain's configuration and watch list is well formed", () => {
     assert.ok(addrs.includes(cfg.refPool.address.toLowerCase()), `${key}: the native price pool is watched as the benchmark`);
     for (const p of list) {
       assert.match(p.address, /^0x[0-9a-fA-F]{40}$/);
-      assert.ok(["uniswap-v3", "pancake-v3", "slipstream"].includes(p.dex));
+      assert.ok(["uniswap-v3", "pancake-v3", "slipstream", "ramses-v3"].includes(p.dex));
       assert.ok(p.label.length > 0 && p.note.length > 0);
     }
   }
+});
+
+test("Elysium: HYPE is priced inside its own bounds, and the watch list is the HYPE ecosystem's side pools", () => {
+  const cfg = CHAINS.elysium;
+  assert.equal(cfg.nativeSymbol, "HYPE");
+  assert.equal(cfg.wrappedNative.toLowerCase(), "0xba876237b0f021a6c6d852d6c26e107997cc5e81", "WHYPE");
+  assert.deepEqual(cfg.stables.map((x) => x.toLowerCase()), ["0xb47c4c8f73f009cc0c0d3f92b388d13e293f0b65"], "USDC");
+  const [lo, hi] = cfg.nativeUsdRange!;
+  assert.ok(lo < 65 && 65 < hi, "HYPE at $65 (2026-11-30) is a reading the watch accepts");
+  assert.ok(lo > 0 && hi > lo);
+  assert.equal(cfg.refPool.dex, "ramses-v3");
+  assert.ok(WATCHED.elysium.length >= 5 && WATCHED.elysium.every((p) => p.dex === "ramses-v3"), "Ramses side pools, the only venue there that pays outside LPs and that this file reads");
+  assert.ok(WATCHED.elysium.every((p) => !/%/.test(p.label)), "no fee in a label: Ramses fees move, the watch logs the one it reads");
+  const usdc = quoteSide("0xb47c4c8f73f009cc0c0d3f92b388d13e293f0b65", "0xba876237b0f021a6c6d852d6c26e107997cc5e81", cfg);
+  assert.deepEqual(usdc, { quoteIs0: true, quote: "USD" }, "the dollar wins over HYPE as the money leg");
+  assert.deepEqual(quoteSide("0xe45a355d9e9cad2ad85f2d03e3ee3102a036acf0", "0xba876237b0f021a6c6d852d6c26e107997cc5e81", cfg), { quoteIs0: false, quote: "NATIVE" }, "a token against WHYPE is priced in HYPE");
 });

@@ -30,9 +30,9 @@ test("every watched pool is a target, keyed the way the replay keys pools", () =
   for (const p of loadPools()) assert.ok(keys.has(p.key), `${p.key} has no signal target`);
 });
 
-test("networks: the desk's chain and the three tracked chains each map to an index network", () => {
+test("networks: the desk's chain and every tracked chain each map to an index network", () => {
   const byChain = new Map(targets().map((x) => [x.chain, x.network]));
-  assert.deepEqual([...byChain.entries()].sort(), [["base", "base"], ["bnb", "bsc"], ["eth", "eth"], ["robinhood", "robinhood"]]);
+  assert.deepEqual([...byChain.entries()].sort(), [["base", "base"], ["bnb", "bsc"], ["elysium", "elysium"], ["eth", "eth"], ["robinhood", "robinhood"]]);
 });
 
 const POOLS = {

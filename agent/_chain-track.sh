@@ -13,10 +13,10 @@ unset AGENT_SIGNER_PRIVATE_KEY   # belt and braces: this process never signs
 if [ "$#" -gt 0 ]; then
   exec ./node_modules/.bin/tsx src/signals/chainTrack.ts "$@"
 fi
-for chain in bnb base eth robinhood; do
+for chain in bnb base eth robinhood elysium; do
   ./node_modules/.bin/tsx src/signals/chainTrack.ts "$chain" || echo "[chainTrack $chain] run failed, continuing"
 done
-# Token signals (src/signals/tokenSignals.ts), same hour, all four chains: who
+# Token signals (src/signals/tokenSignals.ts), same hour, every chain: who
 # is trading and holding each watched token, and whether the pool is trending.
 # From the public pool index only; it reads no chain and decides nothing.
 # Report: npm run token-signals:report

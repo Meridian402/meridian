@@ -149,7 +149,7 @@ export async function collectOnce(log: (line: string) => void = (l) => console.l
 
 /** Start the hourly collection. Read-only; holds no lock and touches no wallet. */
 export function startPaperDesk(): NodeJS.Timeout {
-  console.log("[boot] paper desk ON: recording the watched pools on four chains once an hour (MERIDIAN_RUN_PAPER_DESK)");
+  console.log("[boot] paper desk ON: recording the watched pools on every tracked chain once an hour (MERIDIAN_RUN_PAPER_DESK)");
   let running = false;
   const tick = () => {
     if (running) return; // a slow pass must not stack on the next

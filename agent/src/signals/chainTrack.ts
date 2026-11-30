@@ -50,8 +50,8 @@ const SEAT_WIDTH = Number(process.env.CHAIN_TRACK_SEAT_WIDTH ?? 1.25);
 const FIRST_LOOKBACK_H = Number(process.env.CHAIN_TRACK_FIRST_LOOKBACK_H ?? 6);
 const MAX_BACKFILL_H = Number(process.env.CHAIN_TRACK_MAX_BACKFILL_H ?? 24); // long enough to cover the Mac sleeping overnight
 
-export type ChainKey = "bnb" | "base" | "eth" | "robinhood";
-export type Dex = "uniswap-v3" | "pancake-v3" | "slipstream";
+export type ChainKey = "bnb" | "base" | "eth" | "robinhood" | "elysium";
+export type Dex = "uniswap-v3" | "pancake-v3" | "slipstream" | "ramses-v3";
 
 export interface ChainCfg {
   key: ChainKey;
@@ -71,6 +71,8 @@ export interface ChainCfg {
   /** Index venue id -> what the scan assumes LPs keep, and how the watch decodes it. */
   venues: Record<string, { lpShare: number; dex?: Dex; note?: string }>;
   v2FeePct: Record<string, number>;
+  /** Sanity bounds on the native coin's dollar price read from the reference pool. Default $50 to $100,000 (ETH, BNB). */
+  nativeUsdRange?: [number, number];
 }
 
 export const CHAINS: Record<ChainKey, ChainCfg> = {
@@ -115,6 +117,29 @@ export const CHAINS: Record<ChainKey, ChainCfg> = {
     refPool: { address: "0x52e65b17fb6e5ba00ed806f37afcd2daa50271ca", dex: "uniswap-v3" }, // USDG/WETH 0.01%
     venues: { "uniswap-v3-robinhood": { lpShare: 0.83, dex: "uniswap-v3" }, "aero-slipstream-robinhood": { lpShare: 0.9, dex: "slipstream", note: "unstaked" } },
     v2FeePct: {},
+  },
+  // Elysium (added 2026-11-30, operator: "we are going to be moving to elysium chain", then "focus on
+  // montra" and "elysium hype ecosystems"). Kinetiq's Hyperliquid L2, chain 99901, HYPE for gas.
+  // Montra's own launch pools are Uniswap v4 pools whose hook keeps the whole swap fee: on 11-30
+  // every swap in the launch pools checked paid LPs 0%, so a seat there earns nothing and they are
+  // not watched. The LP fees in that ecosystem are in the SIDE pools of the same tokens, mostly on
+  // Ramses, a Uniswap v3 fork: same Swap event, but its fee moves over time (labels in the index
+  // were off by up to five times) and its protocol share is kept in millionths in slot0 (25% on
+  // the established pools, 5% on new ones), so both are read from the pool, never from a label.
+  // Uniswap v4 pools on this chain are not read here yet.
+  elysium: {
+    key: "elysium", name: "Elysium", indexNetwork: "elysium", rpcEnv: "ELYSIUM_RPC_URL", rpcDefault: "https://rpc.elysium.kinetiq.xyz", maxRange: 50_000n,
+    wrappedNative: "0xbA876237B0F021A6c6D852d6c26E107997cC5E81", nativeSymbol: "HYPE",
+    stables: ["0xb47c4c8f73f009cc0c0d3f92b388d13e293f0b65"], // USDC
+    refPool: { address: "0xd329b88ba62483918c3f6c9421178345cf9eebc2", dex: "ramses-v3" }, // USDC/WHYPE on Ramses, the deepest dollar pair
+    venues: {
+      "ramses-v3-elysium": { lpShare: 0.75, dex: "ramses-v3", note: "protocol share read per pool" },
+      "uniswap-v3-elysium": { lpShare: 0.83, dex: "uniswap-v3" },
+      "aero-slipstream-elysium": { lpShare: 0.9, dex: "slipstream", note: "unstaked" },
+      "uniswap-v4-elysium": { lpShare: 1, note: "not decoded here" },
+    },
+    v2FeePct: {},
+    nativeUsdRange: [5, 10_000],
   },
 };
 
@@ -175,6 +200,21 @@ export const WATCHED: Record<ChainKey, TrackedPool[]> = {
     { address: "0x7615926023bb149f36095645c2a81dc367d39750", label: "WETH/USDG slip", dex: "slipstream", note: "$63M a day on $1.5M; ETH, not a stock" },
     { address: "0x52e65b17fb6e5ba00ed806f37afcd2daa50271ca", label: "USDG/WETH 0.01% v3", dex: "uniswap-v3", note: "benchmark: the deep ETH pair, and the price reference for this chain" },
   ],
+  // Elysium, 2026-11-30: the HYPE ecosystem's side pools on Ramses, where the fees of Kinetiq's token,
+  // Montra's own token and Montra's hottest launches reach outside LPs (the launch pools themselves pay
+  // LPs nothing). Labels carry no fee because the pools' fees move; the watch logs the fee it reads.
+  elysium: [
+    { address: "0xde07161f99a7c01c56f602e73f31918cbdac9bbc", label: "KNTQ/WHYPE ram", dex: "ramses-v3", note: "Kinetiq's token; $1.6M a day on $86k the day it was added" },
+    { address: "0xfaaf52394737a2cca1853798e5641a6d8e7e4d92", label: "MONTRA/WHYPE ram", dex: "ramses-v3", note: "Montra's own token against HYPE; $380k a day on $178k" },
+    { address: "0x7b1d817a9dcac27b234fdcb7aca4fb6cd53c7cf3", label: "MONTRA/USDC ram", dex: "ramses-v3", note: "Montra's token in dollars; $63k a day on $35k" },
+    { address: "0x69c6e1ab4d3b4a6d7810c6c383e429570b7147c0", label: "UNSEEN/WHYPE ram", dex: "ramses-v3", note: "a Montra launch's side pool, created the day it was added; $371k a day on $55k" },
+    { address: "0x87f04c2b3be96082a868a09a9d63491a26b38f94", label: "BLOB/WHYPE ram", dex: "ramses-v3", note: "a Montra launch's side pool; $107k a day on $38k" },
+    { address: "0x3d364901a3d4cb33597fc76c60ea2a93a5e413fe", label: "LiquidV/WHYPE ram", dex: "ramses-v3", note: "side pool of a token whose Montra pool does pay LPs (0.3%)" },
+    { address: "0x3c1578dcf2bd795c013c2cffe84ba4aa47b1a546", label: "TOKOS/WHYPE ram", dex: "ramses-v3", note: "a Montra launch's side pool; $57k a day on $13k" },
+    { address: "0x779491fc569c408c4bbb65390d1b873419d3918b", label: "ICE/WHYPE ram", dex: "ramses-v3", note: "a Montra launch's side pool; the same token also trades on a Uniswap v4 USDC pool" },
+    { address: "0xf6ddf0b9b161d0477b43fa08721b620dba84329b", label: "YTR/WHYPE ram", dex: "ramses-v3", note: "a Montra launch's side pool; the highest fee per dollar of liquidity that day" },
+    { address: "0xd329b88ba62483918c3f6c9421178345cf9eebc2", label: "USDC/WHYPE ram", dex: "ramses-v3", note: "benchmark: the deep HYPE pair, and the price reference for this chain" },
+  ],
 };
 
 const ledgerOf = (c: ChainKey) => `${c}-track.jsonl`;
@@ -200,11 +240,13 @@ export interface PoolMeta {
 /** PURE: the fraction of the swap fee LPs keep, from slot0's protocol fee.
  *  Uniswap v3 packs two 4-bit denominators (0 = off, n = protocol takes 1/n).
  *  PancakeSwap v3 packs two 16-bit values in hundredths of a percent. */
-export function lpShareOf(dex: "uniswap-v3" | "pancake-v3", feeProtocol: number): number {
+export function lpShareOf(dex: "uniswap-v3" | "pancake-v3" | "ramses-v3", feeProtocol: number): number {
   if (dex === "uniswap-v3") {
     const d = feeProtocol % 16;
     return d === 0 ? 1 : 1 - 1 / d;
   }
+  // Ramses keeps the protocol's share of every swap fee in millionths (250000 is 25%).
+  if (dex === "ramses-v3") return feeProtocol >= 0 && feeProtocol < 1_000_000 ? 1 - feeProtocol / 1_000_000 : 0.75;
   const taken = (feeProtocol % 65536) / 10000;
   return taken >= 0 && taken < 1 ? 1 - taken : 1;
 }
@@ -390,6 +432,7 @@ const slot0Abi: Record<Dex, readonly unknown[]> = {
   "uniswap-v3": [{ type: "function", name: "slot0", stateMutability: "view", inputs: [], outputs: [{ type: "uint160" }, { type: "int24" }, { type: "uint16" }, { type: "uint16" }, { type: "uint16" }, { type: "uint8" }, { type: "bool" }] }],
   "pancake-v3": [{ type: "function", name: "slot0", stateMutability: "view", inputs: [], outputs: [{ type: "uint160" }, { type: "int24" }, { type: "uint16" }, { type: "uint16" }, { type: "uint16" }, { type: "uint32" }, { type: "bool" }] }],
   slipstream: [{ type: "function", name: "slot0", stateMutability: "view", inputs: [], outputs: [{ type: "uint160" }, { type: "int24" }, { type: "uint16" }, { type: "uint16" }, { type: "uint16" }, { type: "bool" }] }],
+  "ramses-v3": [{ type: "function", name: "slot0", stateMutability: "view", inputs: [], outputs: [{ type: "uint160" }, { type: "int24" }, { type: "uint16" }, { type: "uint16" }, { type: "uint16" }, { type: "uint32" }, { type: "bool" }] }],
 };
 const erc20 = [
   { type: "function", name: "decimals", stateMutability: "view", inputs: [], outputs: [{ type: "uint8" }] },
@@ -399,12 +442,12 @@ const erc20 = [
 type Reader = { readContract(a: unknown): Promise<unknown> };
 
 async function readMeta(client: Reader, p: Pick<TrackedPool, "address" | "dex">, cfg: ChainCfg): Promise<PoolMeta | null> {
-  const [token0, token1, fee, slot0] = (await Promise.all([
-    client.readContract({ address: p.address, abi: poolAbi, functionName: "token0" }),
-    client.readContract({ address: p.address, abi: poolAbi, functionName: "token1" }),
-    client.readContract({ address: p.address, abi: poolAbi, functionName: "fee" }),
-    client.readContract({ address: p.address, abi: slot0Abi[p.dex], functionName: "slot0" }),
-  ])) as [Address, Address, number, readonly unknown[]];
+  // One call at a time: this runs once per pool, and Elysium's public endpoint refused the
+  // eight-call burst of the parallel version (2026-11-30) while answering the same calls in turn.
+  const token0 = (await client.readContract({ address: p.address, abi: poolAbi, functionName: "token0" })) as Address;
+  const token1 = (await client.readContract({ address: p.address, abi: poolAbi, functionName: "token1" })) as Address;
+  const fee = (await client.readContract({ address: p.address, abi: poolAbi, functionName: "fee" })) as number;
+  const slot0 = (await client.readContract({ address: p.address, abi: slot0Abi[p.dex], functionName: "slot0" })) as readonly unknown[];
   const side = quoteSide(token0, token1, cfg);
   if (!side) return null;
   let lpShare: number;
@@ -415,12 +458,10 @@ async function readMeta(client: Reader, p: Pick<TrackedPool, "address" | "dex">,
   } else {
     lpShare = lpShareOf(p.dex, Number(slot0[5]));
   }
-  const [dec0, dec1, sym0, sym1] = (await Promise.all([
-    client.readContract({ address: token0, abi: erc20, functionName: "decimals" }),
-    client.readContract({ address: token1, abi: erc20, functionName: "decimals" }),
-    client.readContract({ address: token0, abi: erc20, functionName: "symbol" }).catch(() => "?"),
-    client.readContract({ address: token1, abi: erc20, functionName: "symbol" }).catch(() => "?"),
-  ])) as [number, number, string, string];
+  const dec0 = (await client.readContract({ address: token0, abi: erc20, functionName: "decimals" })) as number;
+  const dec1 = (await client.readContract({ address: token1, abi: erc20, functionName: "decimals" })) as number;
+  const sym0 = (await client.readContract({ address: token0, abi: erc20, functionName: "symbol" }).catch(() => "?")) as string;
+  const sym1 = (await client.readContract({ address: token1, abi: erc20, functionName: "symbol" }).catch(() => "?")) as string;
   return { token0, token1, dec0: Number(dec0), dec1: Number(dec1), sym0: String(sym0), sym1: String(sym1), feePips: Number(fee), lpShare, ...side };
 }
 
@@ -457,12 +498,12 @@ export async function runOnce(chain: ChainKey, log: (line: string) => void = (l)
     }
   }
 
-  // Slipstream pools set their fee dynamically, so the one read on first sight goes stale. Re-read
-  // it every run and book this run's hours at the current fee: an approximation (the fee can move
-  // inside an hour), but one that follows the pool instead of freezing a single reading forever.
+  // Slipstream and Ramses pools set their fee dynamically, so the one read on first sight goes stale.
+  // Re-read it every run and book this run's hours at the current fee: an approximation (the fee can
+  // move inside an hour), but one that follows the pool instead of freezing a single reading forever.
   for (const p of pools) {
     const m = state.meta[p.address.toLowerCase()];
-    if (!m || p.dex !== "slipstream") continue;
+    if (!m || (p.dex !== "slipstream" && p.dex !== "ramses-v3")) continue;
     try {
       const fee = Number(await client.readContract({ address: p.address, abi: poolAbi, functionName: "fee" }));
       if (fee > 0 && fee < 1_000_000) m.feePips = fee;
@@ -485,7 +526,8 @@ export async function runOnce(chain: ChainKey, log: (line: string) => void = (l)
   } catch {
     /* fall back below */
   }
-  if (!(nativeUsd > 50 && nativeUsd < 100_000)) nativeUsd = state.nativeUsd ?? NaN;
+  const [lo, hi] = cfg.nativeUsdRange ?? [50, 100_000];
+  if (!(nativeUsd > lo && nativeUsd < hi)) nativeUsd = state.nativeUsd ?? NaN;
   if (nativeUsd > 0) state.nativeUsd = nativeUsd;
 
   const nowSec = Date.now() / 1000;
